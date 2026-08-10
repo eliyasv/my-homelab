@@ -29,7 +29,7 @@ The lab is **on-demand**. I don’t keep it running all the time. I start it whe
 - **Ingress:** Traefik
 - **LoadBalancer:** MetalLB (L2 mode)
 - **GitOps:** Argo CD
-- **CI:** GitHub Actions Runner Controller (ARC) manifests retained for later study, not currently deployed
+- **CI:** GitHub Actions Runner Controller (ARC) manifests retained for later, not currently deployed
 - **TLS:** cert-manager with a private homelab CA
 
 ---
