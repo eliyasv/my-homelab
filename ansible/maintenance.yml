@@ -4,12 +4,25 @@
   become: true
   gather_facts: true
   tasks:
+    - name: Wait for apt and dpkg locks
+      ansible.builtin.command:
+        argv:
+          - fuser
+          - /var/lib/dpkg/lock-frontend
+          - /var/lib/dpkg/lock
+          - /var/cache/apt/archives/lock
+      register: apt_lock_check
+      changed_when: false
+      failed_when: false
+      until: apt_lock_check.rc != 0
+      retries: 60
+      delay: 5
+
     - name: Upgrade installed packages
       ansible.builtin.apt:
         update_cache: true
         cache_valid_time: 3600
         upgrade: dist
-        lock_timeout: 300
 
     - name: Remove packages that are no longer required
       ansible.builtin.apt:

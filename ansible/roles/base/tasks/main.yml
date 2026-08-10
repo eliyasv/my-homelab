@@ -6,6 +6,20 @@
     port: 53
     timeout: 60
 
+- name: Wait for apt and dpkg locks
+  ansible.builtin.command:
+    argv:
+      - fuser
+      - /var/lib/dpkg/lock-frontend
+      - /var/lib/dpkg/lock
+      - /var/cache/apt/archives/lock
+  register: apt_lock_check
+  changed_when: false
+  failed_when: false
+  until: apt_lock_check.rc != 0
+  retries: 60
+  delay: 5
+
 - name: Install base packages
   ansible.builtin.apt:
     name:
@@ -19,4 +33,3 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-    lock_timeout: 300
