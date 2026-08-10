@@ -1,0 +1,17 @@
+---
+- name: Maintain homelab hosts
+  hosts: lab
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Upgrade installed packages
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        upgrade: dist
+        lock_timeout: 300
+
+    - name: Remove packages that are no longer required
+      ansible.builtin.apt:
+        autoremove: true
+        purge: true

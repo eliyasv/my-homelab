@@ -6,3 +6,4 @@
     - docker
     - k3s
     - metallb
+    - argocd

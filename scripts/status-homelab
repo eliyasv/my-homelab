@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
+set -u
 
 echo "Homelab status"
 echo "----------------"
 
-echo
-echo "Docker service:"
-systemctl status docker --no-pager || true
-
-echo
-echo "Running containers:"
-docker ps || true
-
 echo "k3s:"
 systemctl is-active k3s || true
 
-echo "Kubernetes:"
-kubectl get nodes 2>/dev/null || echo "k3s not running"
+if systemctl is-active --quiet k3s; then
+  echo
+  echo "Node:"
+  kubectl get nodes -o wide || true
+
+  echo
+  echo "Unhealthy pods:"
+  kubectl get pods --all-namespaces --field-selector=status.phase!=Running,status.phase!=Succeeded || true
+
+  echo
+  echo "Argo CD applications:"
+  kubectl get applications -n argocd 2>/dev/null || echo "Argo CD is not available"
+
+  echo
+  echo "LoadBalancer services:"
+  kubectl get services --all-namespaces 2>/dev/null | awk 'NR == 1 || $3 == "LoadBalancer"' || true
+else
+  echo "Kubernetes API unavailable because k3s is stopped"
+fi

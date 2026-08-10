@@ -23,13 +23,14 @@ The lab is **on-demand**. I don’t keep it running all the time. I start it whe
 
 - **OS:** Ubuntu Desktop (used headless)
 - **Automation:** Ansible
-- **Containers:** Docker
+- **Standalone containers:** Docker
+- **Kubernetes runtime:** containerd (provided by k3s)
 - **Kubernetes:** k3s (single node)
 - **Ingress:** Traefik
 - **LoadBalancer:** MetalLB (L2 mode)
 - **GitOps:** Argo CD
-- GitHub Actions (CI) - Implemented (ARC)
-- cert-manager (HTTPS) - Implemented
+- **CI:** GitHub Actions Runner Controller (ARC) manifests retained for later study, not currently deployed
+- **TLS:** cert-manager with a private homelab CA
 
 ---
 
@@ -37,19 +38,57 @@ The lab is **on-demand**. I don’t keep it running all the time. I start it whe
 
 The lab is not always on.
 
-### Start
-```
-start-homelab
+### Bootstrap or rebuild
 
+```bash
+./scripts/bootstrap-homelab
 ```
-Starts Docker, k3s, and converges state with Ansible.
+
+Installs and configures the host, k3s, and the initial Argo CD applications with Ansible. This is not required for an ordinary start.
+
+### Start
+
+```bash
+./scripts/start-homelab
+```
+
+Starts k3s and waits for the Kubernetes node to become ready. Argo CD then reconciles the cluster from Git.
+
+### Status
+
+```bash
+./scripts/status-homelab
+```
+
+Shows node readiness, unhealthy pods, Argo CD applications, and LoadBalancer services.
 
 ### Stop
-```
-stop-homelab
 
+```bash
+./scripts/stop-homelab
 ```
-Stops k3s and Docker. MetalLB releases the IP cleanly.
+
+Stops k3s without deleting workloads. Kubernetes state remains available for the next start.
+
+### Maintenance
+
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.ini maintenance.yml --ask-become-pass
+```
+
+Updates operating-system packages explicitly, separately from normal startup and bootstrap.
+
+### Trust the homelab CA
+
+cert-manager issues local certificates from a private CA. Export its public certificate after the first successful sync:
+
+```bash
+kubectl get secret homelab-root-ca -n cert-manager \
+  -o jsonpath='{.data.tls\.crt}' | base64 --decode > homelab-root-ca.crt
+```
+
+Import `homelab-root-ca.crt` into the client operating system or browser trust store. Keep the CA private key in the Kubernetes Secret private and include it in the homelab backup plan.
 
 ## Current state
 
@@ -69,11 +108,15 @@ Stops k3s and Docker. MetalLB releases the IP cleanly.
 
 ## What’s next
 
-- Install Argo CD
+- Add application-specific egress policies as new workloads require them
 
-- Move app deployments to GitOps
+- Encrypt Git-managed secrets with SOPS and age
 
-- Add CI with GitHub Actions
+- Add backup and restore procedures
+
+- Add lightweight monitoring and alerts
+
+- Reintroduce ARC after the Kubernetes and GitOps fundamentals are stable
 
 - Break things on purpose and learn to fix them
 

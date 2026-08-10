@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd -- "$script_dir/.." && pwd)"
+
+if ! command -v ansible-playbook >/dev/null 2>&1; then
+  echo "ansible-playbook is required to bootstrap the homelab." >&2
+  exit 1
+fi
+
+echo "Bootstrapping the homelab with Ansible..."
+cd "$repo_dir/ansible"
+ansible-playbook -i inventory/hosts.ini site.yml --ask-become-pass
+
+echo "Homelab bootstrap completed"

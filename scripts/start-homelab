@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-set -e
+set -Eeuo pipefail
 
 echo "Starting homelab..."
 
-sudo systemctl start docker
+if ! systemctl cat k3s.service >/dev/null 2>&1; then
+  echo "k3s is not installed. Run scripts/bootstrap-homelab first." >&2
+  exit 1
+fi
+
 sudo systemctl start k3s
 
-cd "$HOME/devops-homelab/ansible"
-ansible-playbook -i inventory/hosts.ini site.yml --ask-become-pass
+echo "Waiting for the Kubernetes node to become ready..."
+if ! kubectl wait --for=condition=Ready node --all --timeout=120s; then
+  echo "The node did not become ready. Run scripts/status-homelab for diagnostics." >&2
+  exit 1
+fi
 
 echo "Homelab started"
-

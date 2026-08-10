@@ -4,11 +4,15 @@ metadata:
   name: argocd-server
   namespace: argocd
   annotations:
-    kubernetes.io/ingress.class: traefik
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/service.serversscheme: http  
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/service.serversscheme: http
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - argocd.homelab.local
+      secretName: argocd-server-tls
   rules:
     - host: argocd.homelab.local
       http:
@@ -20,4 +24,3 @@ spec:
                 name: argocd-server
                 port:
                   number: 80
-
