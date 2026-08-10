@@ -8,12 +8,13 @@
       ansible.builtin.command:
         argv:
           - fuser
+          - --verbose
           - /var/lib/dpkg/lock-frontend
           - /var/lib/dpkg/lock
           - /var/cache/apt/archives/lock
       register: apt_lock_check
       changed_when: false
-      failed_when: false
+      failed_when: apt_lock_check.rc == 0
       until: apt_lock_check.rc != 0
       retries: 60
       delay: 5
