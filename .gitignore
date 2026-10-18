@@ -5,11 +5,18 @@
 .ssh/
 *.key
 *.pem
+*.agekey
+*.p12
+*.pfx
+*.jks
+*.keystore
 
 # Kubernetes
 .kube/
 kubeconfig
 *.kubeconfig
+kubeconfig.*
+k3s.yaml
 
 # Ansible
 *.retry
@@ -17,6 +24,7 @@ kubeconfig
 # Secrets
 .env
 *.env
+secret-backups/
 
 # Logs
 *.log

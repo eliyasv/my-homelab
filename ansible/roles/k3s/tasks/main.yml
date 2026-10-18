@@ -42,7 +42,7 @@
     path: /home/{{ lab_user }}/.kube
     state: directory
     owner: "{{ lab_user }}"
-    mode: "0755"
+    mode: "0700"
 
 - name: Copy kubeconfig for user
   ansible.builtin.copy:
@@ -50,7 +50,7 @@
     dest: /home/{{ lab_user }}/.kube/config
     remote_src: true
     owner: "{{ lab_user }}"
-    mode: "0644"
+    mode: "0600"
 
 - name: Fix kubeconfig server address
   ansible.builtin.replace:

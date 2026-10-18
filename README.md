@@ -1,42 +1,130 @@
-# MY DevOps Homelab (on-demand)
+# My DevOps Homelab
 
-This repo is my **personal DevOps homelab** built on a spare laptop.
+An on-demand, single-node Kubernetes lab running on a repurposed laptop.
 
-This is a rebuildable, on-demand bare-metal DevOps lab to exercise platform design decisions without cloud abstractions. Ansible is used only for immutable host and cluster bootstrap, after which Argo CD owns all Kubernetes state via GitOps.
-The stack deliberately uses k3s, Traefik, and MetalLB to surface failure modes that cloud providers typically abstract away. This lab prioritizes rebuildability over uptime and reconciliation over manual intervention. It is expected to be stopped, broken, and rebuilt.
+This repository is where I learn platform engineering by building the parts that
+managed cloud services usually hide. Ansible provisions the host and bootstraps
+the cluster. After bootstrap, Argo CD reconciles the declared Kubernetes state
+from Git.
 
-The lab is **on-demand**. I don’t keep it running all the time. I start it when I want to practice, and shut it down when I’m done.
+The lab favors **rebuildability over uptime**, **reconciliation over manual
+changes**, and **understanding over abstraction**. It is expected to be stopped,
+broken, repaired, and rebuilt.
 
----
+> This is a learning environment, not a production-ready Kubernetes platform.
 
-## Hardware
+## Design goals
 
-- Laptop (repurposed)
+- Rebuild the host and cluster through repeatable automation.
+- Keep Kubernetes infrastructure and workloads declared in Git.
+- Make bare-metal networking, ingress, TLS, and load balancing visible.
+- Keep routine startup and shutdown simple because the lab is not always on.
+- Practice secure defaults, including private TLS and default-deny networking.
+- Record failures and the reasoning behind architectural choices.
+
+### Non-goals
+
+- High availability or uninterrupted service
+- Multi-node scheduling and failure tolerance
+- Public internet exposure
+- Production-scale observability, storage, or disaster recovery
+- Hiding infrastructure complexity behind cloud-managed services
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Operator[Operator] --> Scripts[Lifecycle scripts]
+    Scripts --> Ansible[Ansible]
+    Ansible --> Host[Ubuntu host]
+    Ansible --> K3s[single-node k3s]
+    Ansible --> Argo[Argo CD bootstrap]
+
+    Git[GitHub repository] --> Argo
+    Argo --> Infra[Infrastructure root]
+    Argo --> Apps[Applications root]
+
+    Infra --> MetalLB[MetalLB configuration]
+    Infra --> Traefik[Traefik ingress]
+    Infra --> CertManager[cert-manager and private CA]
+    Infra --> Policies[Network policies]
+
+    LAN[Home LAN] -->|ports 80 and 443| Traefik
+    MetalLB -->|LAN address| Traefik
+    CertManager -->|TLS certificates| Traefik
+    Traefik --> Apps
+```
+
+There are two main ownership boundaries:
+
+1. **Bootstrap state:** Ansible configures the Ubuntu host, installs k3s and
+   MetalLB, installs Argo CD, and creates the root Argo CD applications.
+2. **Reconciled state:** Argo CD continuously manages Kubernetes infrastructure
+   and applications from the `k8s/` directory.
+
+MetalLB crosses this boundary: Ansible installs its controller, while Argo CD
+owns its address-pool and L2-advertisement configuration.
+
+## Hardware and network
+
+- Repurposed laptop
 - AMD Ryzen 3 3050U
 - 12 GB RAM
-- Wi-Fi (dynamic IP)
-- Used like a server, but not always running
+- Ubuntu Desktop, operated headlessly
+- Wi-Fi connection with a dynamic host address
+- MetalLB address pool: `192.168.1.240-192.168.1.241`
 
----
+Ubuntu Desktop is a pragmatic choice rather than a minimal-server choice. On
+this laptop it provided more reliable Wi-Fi and NetworkManager support.
 
-## Stack (current)
+The MetalLB addresses must be reserved or excluded from the router's DHCP pool.
+They also make the current configuration specific to the `192.168.1.0/24` LAN.
 
-- **OS:** Ubuntu Desktop (used headless)
-- **Automation:** Ansible
-- **Standalone containers:** Docker
-- **Kubernetes runtime:** containerd (provided by k3s)
-- **Kubernetes:** k3s (single node)
-- **Ingress:** Traefik
-- **LoadBalancer:** MetalLB (L2 mode)
-- **GitOps:** Argo CD
-- **CI:** GitHub Actions Runner Controller (ARC) manifests retained for later, not currently deployed
-- **TLS:** cert-manager with a private homelab CA
+## Technology stack
 
----
+| Area | Technology | Responsibility |
+| --- | --- | --- |
+| Host | Ubuntu Desktop | Operating system and Wi-Fi management |
+| Provisioning | Ansible | Host configuration and cluster bootstrap |
+| Kubernetes | k3s | Lightweight, single-node cluster using containerd |
+| GitOps | Argo CD | Continuous reconciliation from Git |
+| Packaging | Kustomize and Helm | Local manifests and third-party applications |
+| Ingress | Traefik | HTTP routing and TLS termination |
+| Load balancing | MetalLB, L2 mode | LAN-reachable `LoadBalancer` addresses |
+| Certificates | cert-manager | Private CA and workload certificates |
+| Network security | Kubernetes NetworkPolicy | Default-deny policy for application workloads |
+| Containers outside k3s | Docker | Standalone container experiments |
+| Optional CI | Actions Runner Controller | Retained for later use; not currently deployed |
 
-## On-demand workflow
+k3s is installed with its bundled Traefik and ServiceLB disabled. This keeps the
+ingress and bare-metal load-balancer implementations explicit and independently
+managed.
 
-The lab is not always on.
+## Repository layout
+
+```text
+.
+├── ansible/
+│   ├── inventory/              # Local lab inventory
+│   ├── roles/                  # Host, Docker, k3s, MetalLB, and Argo CD
+│   ├── maintenance.yml         # Explicit operating-system maintenance
+│   └── site.yml                # Main bootstrap playbook
+├── docs/
+│   ├── architecture-decisions.md
+│   └── lessons-learned.md
+├── k8s/
+│   ├── apps/                   # Application root and workloads
+│   └── infra/                  # Cluster services and security policy
+└── scripts/                    # Bootstrap, start, status, and stop commands
+```
+
+The `infra` and `apps` roots allow platform services and application workloads
+to evolve separately. ARC manifests are deliberately excluded from the
+infrastructure Kustomization, so retaining them in Git does not deploy them.
+
+## Lifecycle
+
+Run commands from the repository root.
 
 ### Bootstrap or rebuild
 
@@ -44,7 +132,9 @@ The lab is not always on.
 ./scripts/bootstrap-homelab
 ```
 
-Installs and configures the host, k3s, and the initial Argo CD applications with Ansible. This is not required for an ordinary start.
+This runs the Ansible playbook that configures the host, installs k3s and the
+initial cluster services, and creates the Argo CD root applications. It is not
+required for an ordinary start.
 
 ### Start
 
@@ -52,15 +142,17 @@ Installs and configures the host, k3s, and the initial Argo CD applications with
 ./scripts/start-homelab
 ```
 
-Starts k3s and waits for the Kubernetes node to become ready. Argo CD then reconciles the cluster from Git.
+This starts k3s and waits for the node to become ready. Argo CD then reconciles
+the cluster with Git.
 
-### Status
+### Inspect status
 
 ```bash
 ./scripts/status-homelab
 ```
 
-Shows node readiness, unhealthy pods, Argo CD applications, and LoadBalancer services.
+This reports the k3s service, node readiness, unhealthy pods, Argo CD
+applications, and `LoadBalancer` services.
 
 ### Stop
 
@@ -68,193 +160,108 @@ Shows node readiness, unhealthy pods, Argo CD applications, and LoadBalancer ser
 ./scripts/stop-homelab
 ```
 
-Stops k3s without deleting workloads. Kubernetes state remains available for the next start.
+This stops k3s without deleting its workloads or cluster state.
 
-### Maintenance
+### Perform host maintenance
 
 ```bash
 cd ansible
 ansible-playbook -i inventory/hosts.ini maintenance.yml --ask-become-pass
 ```
 
-Updates operating-system packages explicitly, separately from normal startup and bootstrap.
+Operating-system upgrades are intentionally separate from bootstrap and normal
+startup, making maintenance an explicit action.
 
-### Trust the homelab CA
+## Access and TLS
 
-cert-manager issues local certificates from a private CA. Export its public certificate after the first successful sync:
+Traefik receives a LAN address from MetalLB and terminates TLS for ingress
+traffic. Argo CD serves HTTP inside the cluster because TLS terminates at
+Traefik; this avoids double termination and redirect loops.
+
+cert-manager creates a private root CA inside the cluster. After the first
+successful sync, export its public certificate:
 
 ```bash
 kubectl get secret homelab-root-ca -n cert-manager \
   -o jsonpath='{.data.tls\.crt}' | base64 --decode > homelab-root-ca.crt
 ```
 
-Import `homelab-root-ca.crt` into the client operating system or browser trust store. Keep the CA private key in the Kubernetes Secret private and include it in the homelab backup plan.
+Import `homelab-root-ca.crt` into the client operating system or browser trust
+store. The corresponding private key remains in the Kubernetes Secret and must
+be included in any backup plan. Without restoring that Secret, a rebuild will
+create a new CA that clients do not trust.
 
-## Current state
+Current local hostnames include:
 
-- Kubernetes cluster up and stable
+- `argocd.homelab.local` for Argo CD
+- `nginx.local` for the demo workload
 
-- Traefik ingress working
+Local DNS or client host-file entries must point these names to Traefik's
+MetalLB address.
 
-- MetalLB assigning real IPs
+## Security model
 
-- Argo CD accessible behind Traefik
+The `apps` namespace starts with default-deny ingress and egress policies.
+Additional policies allow:
 
-- Apps and infra managed via GitOps
+- DNS queries to kube-dns
+- Ingress from Traefik
 
-- Services reachable via hostname
+New applications must declare any further network access they require. This is
+intentionally stricter than an unrestricted learning cluster, although it is
+not a complete production security model.
 
-- Lab can be stopped and started anytime
+Secrets are not committed to Git. Git-managed secret encryption has not yet
+been implemented.
 
-## What’s next
+See [Security maintenance](docs/security-maintenance.md) for workload
+restrictions, credential permissions, GitHub protections, and component updates.
 
-- Add application-specific egress policies as new workloads require them
+## Architectural decisions
 
-- Encrypt Git-managed secrets with SOPS and age
+Important decisions and their consequences are recorded in
+[Architecture decisions](docs/architecture-decisions.md). They include the
+single-node design, bootstrap/GitOps boundary, private CA, MetalLB networking,
+TLS termination, and the decision to keep ARC disabled for now.
 
-- Add backup and restore procedures
+## Current capabilities
 
-- Add lightweight monitoring and alerts
+- Repeatable host and single-node cluster bootstrap
+- Automated GitOps reconciliation with pruning and self-healing
+- LAN-reachable ingress through MetalLB and Traefik
+- Locally trusted TLS certificates from a private CA
+- Separate infrastructure and application reconciliation roots
+- Default-deny networking for application workloads
+- On-demand start, status, stop, and maintenance workflows
 
-- Reintroduce ARC after the Kubernetes and GitOps fundamentals are stable
+## Known limitations
 
-- Break things on purpose and learn to fix them
+- A single node is a single point of failure.
+- cert-manager remains on an unsupported release pending a compatibility-checked
+  upgrade. K3s installation is not yet pinned to a specific version.
+- The MetalLB installation version is managed by Ansible while its configuration
+  is managed by Argo CD.
+- The private CA requires backup and restore procedures to preserve client trust.
+- LAN addresses and hostnames are environment-specific.
+- There is no persistent-storage strategy, monitoring stack, or automated backup.
+- Docker adds host-level complexity separate from k3s and containerd.
 
-## Why i build this
+## Roadmap
 
-This is not a “perfect” setup.
-It’s a learning lab.
+- Plan Kubernetes and cert-manager upgrades, and pin the K3s installer version.
+- Encrypt Git-managed secrets with SOPS and age.
+- Document and test backup and restore procedures, including the private CA.
+- Add application-specific egress policies as workloads require them.
+- Add lightweight monitoring and alerts suitable for an on-demand lab.
+- Standardize local hostnames under `homelab.local`.
+- Reintroduce ARC after the Kubernetes and GitOps foundations are stable.
+- Continue breaking components deliberately and documenting recovery.
 
-The goal is to understand DevOps culture:
+## Lessons learned
 
-automation
+The lab's failures have been as useful as its working state. Networking,
+privilege escalation, kubeconfig permissions, ingress controllers, bare-metal
+load balancing, DNS, and TLS termination all produced practical lessons.
 
-ownership
-
-debugging
-
-iteration
-
-## Some early hurdles I ran into
-
-This lab wasn’t smooth, and that’s kind of the point.
-Here are some of the real issues I hit while building it.
-
-### Ubuntu Server vs Desktop reality
-- Wi-Fi didn’t work reliably on Ubuntu Server on this laptop
-- NetworkManager wasn’t available by default
-- Spent time debugging networking before realizing Desktop was the practical choice
-- Switched to Ubuntu Desktop and ran it headless
-
----
-
-### SSH hardening broke access (temporarily)
-- Disabled password auth and root login
-- Didn’t have keys fully sorted on all machines
-- Locked myself out once and had to recover locally
-
----
-
-### Ansible hanging on “Gathering Facts”
-- Playbooks would hang for minutes with no output
-- Turned out to be privilege escalation + sudo prompt issues
-- Fixed inventory and `become` usage
-
----
-
-### Sudoers mistakes are unforgiving
-- Accidentally broke sudo by misreading include paths
-- Nearly lost admin access
-- Had to recover carefully without rebooting into chaos
-
----
-
-### Docker vs Kubernetes networking confusion
-- Assumed Docker networks and Kubernetes networking behaved similarly
-- Learned the hard way they are completely different layers
-
----
-
-### k3s kubeconfig permissions
-- `kubectl` kept trying to read `/etc/rancher/k3s/k3s.yaml`
-- Permission denied errors even though kubeconfig existed
-- Learned how `KUBECONFIG` resolution actually works
-
----
-
-### Ingress does nothing without a controller
-- Created Ingress resources and expected them to “just work”
-- Nothing happened
-- Realized Ingress is only rules, not functionality
-
----
-
-### DNS mistakes break everything silently
-- Pointed hostname to `127.0.1.1`
-- Ingress never worked, no obvious error
-- Fixed by pointing to node / LB IP
-
----
-
-### NodePort ≠ port 80
-- Expected ingress to respond on port 80
-- Found out NodePorts map to high ports only
-- Spent time understanding why this is intentional by design, for safety and practicality
-
----
-
-### nginx-ingress removal left broken webhooks
-- Removed nginx-ingress but admission webhooks stayed
-- New Ingress objects failed with cryptic errors
-- Had to manually delete webhook configs
-
----
-
-### Traefik Helm values are not intuitive
-- Tried to change ports with Helm values
-- Traefik kept listening on 8000/8080
-- Learned to read chart schemas instead of guessing
-
----
-
-### Bare-metal Kubernetes is different from cloud (cloud abstractions hide a lot.)
-- LoadBalancer services don’t work magically
-- `EXTERNAL-IP: <pending>` is normal
-- Learned why MetalLB exists
-
----
-
-### MetalLB + Wi-Fi considerations
-- Needed an IP pool that wouldn’t conflict with DHCP
-- Chose a small, safe range
-- Verified ARP-based L2 mode works fine on Wi-Fi
-
----
-
-### MetalLB IP assigned but unreachable
-- MetalLB showed an IP, but nothing responded
-- Root cause - no Service of type LoadBalancer was using it
-- Fixed by patching Traefik Service to LoadBalancer
-
----
-
-### Traefik returning 404 despite working networking
-- Requests reached Traefik but returned 404
-- Traefik ignored the Ingress
-- Fixed by explicitly setting ingressClassName: traefik
-
----
-
-### Infinite redirect loop accessing Argo CD
-- Browser showed ERR_TOO_MANY_REDIRECTS
-- TLS was terminated twice- Traefik + Argo CD
-- Fixed by running Argo CD behind a reverse proxy (server.insecure=true) (serves http)
-
----
-
-### 502 Bad Gateway after fixing redirects
-- Traefik forwarded HTTPS to an HTTP backend
-- Protocol mismatch caused 502
-- Fixed by explicitly telling Traefik to use HTTP for the backend
-
----
+See [Lessons learned](docs/lessons-learned.md) for the symptoms, causes, fixes,
+and principles collected while building the lab.
