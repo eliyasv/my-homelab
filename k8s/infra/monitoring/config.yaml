@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 30s
+      evaluation_interval: 30s
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["alertmanager:9093"]
+    rule_files:
+      - /etc/prometheus/rules.yml
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: node-exporter
+        static_configs:
+          - targets: ["node-exporter:9100"]
+      - job_name: kube-state-metrics
+        static_configs:
+          - targets: ["kube-state-metrics:8080"]
+  rules.yml: |
+    groups:
+      - name: homelab
+        rules:
+          - alert: HomelabRootDiskLow
+            expr: |
+              (node_filesystem_avail_bytes{mountpoint="/",fstype!="rootfs"}
+              /
+              node_filesystem_size_bytes{mountpoint="/",fstype!="rootfs"}) < 0.15
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: Root filesystem has less than 15% free
+          - alert: HomelabPodRestarting
+            expr: |
+              increase(kube_pod_container_status_restarts_total[15m]) > 3
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: A container restarted more than 3 times in 15 minutes
+          - alert: HomelabMonitoringSmokeTest
+            expr: vector(1)
+            for: 1m
+            labels:
+              severity: info
+            annotations:
+              summary: Always-firing test alert used only to prove delivery
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: monitoring
+data:
+  alertmanager.yml: |
+    route:
+      receiver: local-file
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+    receivers:
+      - name: local-file
+        webhook_configs:
+          - url: http://alert-receiver:8080/alerts
+            send_resolved: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-receiver
+  namespace: monitoring
+data:
+  receiver.py: |
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length)
+            with open("/data/alerts.log", "ab") as fh:
+                fh.write(body + b"\n")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, fmt, *args):
+            return
+
+    HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
