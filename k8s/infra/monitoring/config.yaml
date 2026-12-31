@@ -46,13 +46,6 @@ data:
               severity: warning
             annotations:
               summary: A container restarted more than 3 times in 15 minutes
-          - alert: HomelabMonitoringSmokeTest
-            expr: vector(1)
-            for: 1m
-            labels:
-              severity: info
-            annotations:
-              summary: Always-firing test alert used only to prove delivery
 ---
 apiVersion: v1
 kind: ConfigMap
